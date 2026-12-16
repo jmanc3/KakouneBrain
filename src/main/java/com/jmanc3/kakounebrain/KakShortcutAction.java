@@ -7,6 +7,11 @@ import com.intellij.openapi.project.DumbAware;
 import com.jmanc3.kakounebrain.input.KakInput;
 import com.jmanc3.kakounebrain.input.implementation.other.State;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import javax.swing.*;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 
 /** A proxy keeps editor-local shortcuts off the delegate's global ShortcutSet. */
 public final class KakShortcutAction extends AnAction implements DumbAware {
@@ -45,9 +50,34 @@ public final class KakShortcutAction extends AnAction implements DumbAware {
         ActionUtil.updateAction(delegate, event);
     }
 
+    private static final int KEY_MODIFIER_MASK = InputEvent.SHIFT_DOWN_MASK
+            | InputEvent.CTRL_DOWN_MASK
+            | InputEvent.ALT_DOWN_MASK
+            | InputEvent.META_DOWN_MASK
+            | InputEvent.ALT_GRAPH_DOWN_MASK;
+
     @Override
     public void actionPerformed(@NotNull AnActionEvent event) {
-        ActionUtil.performAction(delegate, event);
+        KakInput input = KakInput.getInstance();
+        if (input == null) {
+            ActionUtil.performAction(delegate, event);
+            return;
+        }
+        Editor editor = event.getData(CommonDataKeys.EDITOR);
+        boolean attached = editor != null && editor.getUserData(KakOnFileOpen.kakStateKey) != null;
+        input.executeShortcut(attached, extractKeyStroke(event), () -> ActionUtil.performAction(delegate, event));
+    }
+
+    private @Nullable KeyStroke extractKeyStroke(@NotNull AnActionEvent event) {
+        if (event.getInputEvent() instanceof KeyEvent keyEvent && keyEvent.getKeyCode() != KeyEvent.VK_UNDEFINED) {
+            return KeyStroke.getKeyStroke(keyEvent.getKeyCode(), keyEvent.getModifiersEx() & KEY_MODIFIER_MASK);
+        }
+        for (Shortcut shortcut : getShortcutSet().getShortcuts()) {
+            if (shortcut instanceof KeyboardShortcut keyboardShortcut) {
+                return keyboardShortcut.getFirstKeyStroke();
+            }
+        }
+        return null;
     }
 
     public int priority() {

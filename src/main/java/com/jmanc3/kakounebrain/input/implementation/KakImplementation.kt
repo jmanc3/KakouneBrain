@@ -2,7 +2,6 @@ package com.jmanc3.kakounebrain.input.implementation
 
 import com.intellij.codeInsight.lookup.LookupManager
 import com.intellij.ide.DataManager
-import com.intellij.ide.IdeEventQueue
 import com.intellij.injected.editor.EditorWindow;
 import com.intellij.openapi.actionSystem.*
 import com.intellij.openapi.actionSystem.ex.ActionManagerEx
@@ -14,8 +13,6 @@ import com.intellij.openapi.editor.*
 import com.intellij.openapi.editor.actionSystem.ActionPlan
 import com.intellij.openapi.editor.actions.EditorActionUtil
 import com.intellij.openapi.editor.ex.EditorEx
-import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.ui.content.ContentManagerUtil
 import com.intellij.util.text.StringSearcher
@@ -24,7 +21,6 @@ import com.jmanc3.kakounebrain.KeyboardBindings.KakAction
 import com.jmanc3.kakounebrain.KeyboardBindings.NormalModeCommands
 import com.jmanc3.kakounebrain.input.KakInput
 import com.jmanc3.kakounebrain.input.implementation.other.State
-import java.awt.event.KeyEvent
 import java.util.concurrent.Callable
 
 class KakFunctions {
@@ -319,60 +315,17 @@ class KakCommand(val type: String) : AnAction(), DumbAware {
             }*/
 
             KakAction.PLAY_PREVIOUS_MACRO -> {
-                val kakInput = KakInput.getInstance()
-
-                if (kakInput.recordingMacro)
-                    return;
-
-                for (macroAction in kakInput.macroActions) {
-                    if (macroAction.type == KakInput.MacroActionsType.Text) {
-                        for (c in macroAction.text.toCharArray()) {
-                            if (c == 'Q' && editorState.mode == State.Mode.NORMAL)
-                                continue;
-                            // TODO: it should execute not in the editor but in whatever the current context is of the project
-                            //val instance = TextEditorProvider.getInstance()
-                            // get the current editor
-//                            var current_editor = instance.getTextEditor();
-
-                            val instance1 = FileEditorManager.getInstance(editor.project!!)
-                            val selectedFileEditor = instance1.selectedEditor
-                            if (selectedFileEditor is TextEditor) {
-                                val selectedEditor = (selectedFileEditor as TextEditor).editor
-                                kakInput.execute(selectedEditor, c, e.dataContext);
-                            }
-//                            TypedAction.getInstance().actionPerformed(editor, c, e.dataContext)
-                        }
-                    } else if (macroAction.type == KakInput.MacroActionsType.Shortcut) {
-                        val instance = IdeEventQueue.getInstance()
-                        val keyEventDispatcher = instance.keyEventDispatcher
-                        val event = macroAction.event
-                        val non_consumed_event = KeyEvent(
-                            event.component,
-                            event.id,
-                            event.`when`,
-                            event.modifiersEx,
-                            event.keyCode,
-                            event.keyChar,
-                            event.keyLocation
-                        );
-                        if (non_consumed_event.keyChar == 'Q' && editorState.mode == State.Mode.NORMAL && !non_consumed_event.isAltDown && !non_consumed_event.isControlDown)
-                            continue
-                        keyEventDispatcher.dispatchKeyEvent(non_consumed_event);
-                    } else if (macroAction.type == KakInput.MacroActionsType.ActionText) {
-                        executeAction(editor, macroAction.text);
-                    }
-                }
+                KakInput.getInstance()?.macro?.playback(editor, e.dataContext)
             }
 
             KakAction.START_STOP_MACRO -> {
-                val kakInput = KakInput.getInstance()
-                kakInput.recordingMacro = !kakInput.recordingMacro
-
-                if (kakInput.recordingMacro) {
-                    KakInput.getInstance().macroRenderer.showIt(editor);
-                    kakInput.macroActions.clear()
+                val kakInput = KakInput.getInstance() ?: return
+                if (!kakInput.macro.isRecording) {
+                    kakInput.macro.startRecording()
+                    kakInput.macroRenderer.showIt(editor)
                 } else {
-                    KakInput.getInstance().macroRenderer.hideIt(editor);
+                    kakInput.macro.stopRecording()
+                    kakInput.macroRenderer.hideIt(editor)
                 }
             }
 

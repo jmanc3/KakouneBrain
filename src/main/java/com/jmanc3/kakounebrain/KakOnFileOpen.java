@@ -50,7 +50,7 @@ public final class KakOnFileOpen implements FileEditorManagerListener, DumbAware
         private final FocusAdapter focusListener = new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent event) {
-                if (input.recordingMacro) input.macroRenderer.showIt(editor);
+                if (input.macro.isRecording()) input.macroRenderer.showIt(editor);
             }
 
             @Override

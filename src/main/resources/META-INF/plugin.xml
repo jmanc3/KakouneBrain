@@ -14,9 +14,20 @@
          Simple HTML elements (text formatting, paragraphs, and lists) can be added inside of <![CDATA[ ]]> tag.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
     <description><![CDATA[
-<p>Adds Kakoune inspired modal text editing to Jetbrains IDEs.</p>
+<p>Adds Kakoune inspired modal text editing to JetBrains IDEs.</p>
 <br/>
-<p>KakouneBrain supports many Kakoune features including normal/insert modes, motion keys, deletion/changing, macros etc. Contributions which get us closer to feature parity with <a href="https://kakoune.org/">Kakoune</a> are welcome.</p>
+<p>KakouneBrain supports many Kakoune features including normal/insert modes, motion keys, deletion/changing, macros etc., implemented natively in Kotlin/Java with no external Kakoune installation required. Contributions which get us closer to feature parity with <a href="https://kakoune.org/">Kakoune</a> are welcome.</p>
+<br/>
+<p>Highlights:</p>
+<ul>
+  <li><b>Native selection-first model:</b> inclusive <code>(anchor, cursor)</code> selections with direction tracking, sticky vertical columns, primary/secondary cursor highlighting, and overlapping-selection merging.</li>
+  <li><b>Multiple selections:</b> regex select/split (<code>s</code>, <code>S</code>), line/boundary splitting (<code>&lt;a-s&gt;</code>, <code>&lt;a-S&gt;</code>), regex filtering (<code>&lt;a-k&gt;</code>, <code>&lt;a-K&gt;</code>), line cloning (<code>C</code>, <code>&lt;a-C&gt;</code>), rotation, duplication, and merging.</li>
+  <li><b>Inline prompts with live preview:</b> non-focus-stealing overlays for search (<code>/</code>, <code>?</code>), selection/filtering, external shell commands (<code>|</code>, <code>!</code>, <code>$</code>), custom objects, and <code>:</code> commands (<code>:w</code>, <code>:q</code>, <code>:wq</code>, <code>:e</code>, <code>:bn</code>, <code>:bp</code>, <code>:echo</code>, <code>:reg</code>), with incremental preview and history navigation.</li>
+  <li><b>Counts, registers &amp; text objects:</b> numeric counts, static/history/dynamic registers (including capture groups <code>0</code>–<code>9</code>), and Kakoune text-object modes including nested and custom delimiters.</li>
+  <li><b>Modes &amp; autoinfo overlays:</b> Normal, Insert (with <code>&lt;esc&gt;</code>, <code>&lt;c-c&gt;</code>, or <code>jk</code> to exit), one-shot Normal (<code>&lt;a-;&gt;</code>), Goto (<code>g</code>/<code>G</code>), View (<code>v</code>/<code>V</code>), Object, Combine, Register, and User (<code>&lt;space&gt;</code>) modes.</li>
+  <li><b>Keystroke macros, repeat &amp; navigation:</b> macros in <code>@</code> and <code>a</code>–<code>z</code> (<code>Q</code>/<code>q</code>) with counts and recursion checks, insert/find repeat (<code>.</code>, <code>&lt;a-.&gt;</code>), selection undo/redo, document-tracked marks, and a jump list.</li>
+  <li><b>Instant toggle:</b> enable or disable without restarting via the status bar icon or <b>Tools &rarr; Enable / Disable</b>.</li>
+</ul>
 <br/>
 <p>See also:</p>
 <ul>

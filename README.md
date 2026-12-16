@@ -8,6 +8,8 @@
 
 KakouneBrain follows upstream Kakoune's selection-first editing model: every selection is an inclusive `(anchor, cursor)` pair (covering at least one character), movements replace or extend selections, and editing commands act on all active selections simultaneously.
 
+<img src="assets/screenshot1.png" alt="screenshot of goto menu"/>
+
 ## Features
 
 - **Native Kakoune selection model** — inclusive `(anchor, cursor)` selections with direction tracking, sticky vertical column, primary/secondary cursor highlighting, and overlapping-selection merging.

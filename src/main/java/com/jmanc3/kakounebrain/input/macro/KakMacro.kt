@@ -11,12 +11,17 @@ import com.jmanc3.kakounebrain.input.KakInput
 import javax.swing.KeyStroke
 
 /**
- * Records and plays back pure KeyStroke macros, modeled after IdeaVim's VimMacroBase + MacroGroup.
+ * Records and plays back pure KeyStroke macros across Kakoune's '@' and 'a'..'z' registers.
+ * Supports nested macro playback, repeat counts, and per-register recursion detection.
  */
 class KakMacro {
     private val keyStack = KakKeyStack()
+    private val registerMacros = HashMap<Char, List<KeyStroke>>()
+    private val runningRegisters = HashSet<Char>()
     private var recordingBuffer: MutableList<KeyStroke>? = null
-    private var lastRecordedKeys: List<KeyStroke> = emptyList()
+    var recordingRegister: Char = '@'
+        private set
+    private var lastRegister: Char = '@'
     private var macroDepth = 0
     private var potemkinProgress: PotemkinProgress? = null
 
@@ -27,15 +32,26 @@ class KakMacro {
         get() = macroDepth > 0
 
     val recordedKeys: List<KeyStroke>
-        get() = lastRecordedKeys
+        get() = registerMacros[lastRegister].orEmpty()
 
-    fun startRecording() {
+    fun getRecordedKeys(reg: Char = '@'): List<KeyStroke> =
+        registerMacros[reg.lowercaseChar()].orEmpty()
+
+    fun isRunningRegister(reg: Char): Boolean =
+        reg.lowercaseChar() in runningRegisters
+
+    @JvmOverloads
+    fun startRecording(reg: Char = '@') {
+        recordingRegister = reg.lowercaseChar()
         recordingBuffer = ArrayList()
     }
 
     fun stopRecording() {
         val buffer = recordingBuffer ?: return
-        lastRecordedKeys = buffer.toList()
+        if (buffer.isNotEmpty()) {
+            registerMacros[recordingRegister] = buffer.toList()
+            lastRegister = recordingRegister
+        }
         recordingBuffer = null
     }
 
@@ -49,20 +65,26 @@ class KakMacro {
 
     fun clear() {
         recordingBuffer = null
-        lastRecordedKeys = emptyList()
+        recordingRegister = '@'
+        lastRegister = '@'
+        registerMacros.clear()
+        runningRegisters.clear()
         keyStack.clear()
     }
 
     @JvmOverloads
-    fun playback(editor: Editor, context: DataContext, count: Int = 1): Boolean {
-        if (isRecording || lastRecordedKeys.isEmpty() || count <= 0) return false
-        if (macroDepth >= MAX_MACRO_DEPTH) return false
+    fun playback(editor: Editor, context: DataContext, count: Int = 1, reg: Char = '@'): Boolean {
+        val normReg = reg.lowercaseChar()
+        val keys = registerMacros[normReg].orEmpty()
+        if (isRecording || keys.isEmpty() || count <= 0) return false
+        if (macroDepth >= MAX_MACRO_DEPTH || normReg in runningRegisters) return false
 
         val project = editor.project ?: return false
         val kakInput = KakInput.getInstance() ?: return false
 
         ++macroDepth
-        keyStack.addKeys(lastRecordedKeys)
+        runningRegisters.add(normReg)
+        keyStack.addKeys(keys)
         val isInternalMacro = potemkinProgress != null
         val progress = potemkinProgress ?: PotemkinProgress(
             "Playing macro",
@@ -113,6 +135,7 @@ class KakMacro {
                 progress.runInSwingThread(runnable)
             }
         } finally {
+            runningRegisters.remove(normReg)
             if (!isInternalMacro) {
                 potemkinProgress = null
             }

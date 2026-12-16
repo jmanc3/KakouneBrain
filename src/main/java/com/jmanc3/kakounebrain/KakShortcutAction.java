@@ -18,16 +18,22 @@ public final class KakShortcutAction extends AnAction implements DumbAware {
     private final AnAction delegate;
     private final State.Mode mode;
     private final String actionId;
+    private final boolean pendingOnly;
 
     public KakShortcutAction(AnAction delegate) {
-        this(delegate, null, null);
+        this(delegate, null, null, false);
     }
 
     public KakShortcutAction(AnAction delegate, String actionId, State.Mode mode) {
+        this(delegate, actionId, mode, false);
+    }
+
+    public KakShortcutAction(AnAction delegate, String actionId, @Nullable State.Mode mode, boolean pendingOnly) {
         getTemplatePresentation().copyFrom(delegate.getTemplatePresentation());
         this.delegate = delegate;
         this.actionId = actionId;
         this.mode = mode;
+        this.pendingOnly = pendingOnly;
     }
 
     @Override
@@ -37,12 +43,25 @@ public final class KakShortcutAction extends AnAction implements DumbAware {
 
     @Override
     public void update(@NotNull AnActionEvent event) {
-        if (mode != null) {
-            Editor editor = event.getData(CommonDataKeys.EDITOR);
-            State state = editor == null ? null : editor.getUserData(KakOnFileOpen.kakStateKey);
-            KakInput input = KakInput.getInstance();
-            if (state == null || input == null || (mode != State.Mode.ALL && state.mode != mode)
-                    || (input.hasPendingMenu(editor) && !KeyboardBindings.KakAction.CLOSE_MENU.equals(actionId))) {
+        Editor editor = event.getData(CommonDataKeys.EDITOR);
+        State state = editor == null ? null : editor.getUserData(KakOnFileOpen.kakStateKey);
+        KakInput input = KakInput.getInstance();
+        if (state == null || input == null) {
+            event.getPresentation().setEnabled(false);
+            return;
+        }
+        boolean hasPending = input.hasPendingMenu(editor);
+        if (pendingOnly) {
+            if (!hasPending) {
+                event.getPresentation().setEnabled(false);
+                return;
+            }
+        } else if (mode != null) {
+            if (hasPending && !KeyboardBindings.KakAction.CLOSE_MENU.equals(actionId)) {
+                event.getPresentation().setEnabled(false);
+                return;
+            }
+            if (mode != State.Mode.ALL && state.mode != mode) {
                 event.getPresentation().setEnabled(false);
                 return;
             }
@@ -65,7 +84,7 @@ public final class KakShortcutAction extends AnAction implements DumbAware {
         }
         Editor editor = event.getData(CommonDataKeys.EDITOR);
         boolean attached = editor != null && editor.getUserData(KakOnFileOpen.kakStateKey) != null;
-        input.executeShortcut(attached, extractKeyStroke(event), () -> ActionUtil.performAction(delegate, event));
+        input.executeShortcut(editor, attached, extractKeyStroke(event), () -> ActionUtil.performAction(delegate, event));
     }
 
     private @Nullable KeyStroke extractKeyStroke(@NotNull AnActionEvent event) {
@@ -81,6 +100,6 @@ public final class KakShortcutAction extends AnAction implements DumbAware {
     }
 
     public int priority() {
-        return KeyboardBindings.KakAction.CLOSE_MENU.equals(actionId) ? 0 : 1;
+        return (pendingOnly || KeyboardBindings.KakAction.CLOSE_MENU.equals(actionId)) ? 0 : 1;
     }
 }

@@ -16,9 +16,6 @@ import com.intellij.openapi.editor.event.EditorFactoryListener;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.registry.Registry;
 import com.jmanc3.kakounebrain.input.KakInput;
-import com.jmanc3.kakounebrain.input.implementation.KakCommand;
-import com.jmanc3.kakounebrain.input.implementation.other.InterceptedAction;
-import com.jmanc3.kakounebrain.input.implementation.other.State;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -110,8 +107,6 @@ public final class KakPluginService implements Disposable, PersistentStateCompon
 
     private static final class Activation implements Disposable {
         private final Map<String, AnAction> registeredActions = new LinkedHashMap<>();
-        private final Map<String, AnAction> originalActions = new LinkedHashMap<>();
-        private final Map<String, AnAction> replacements = new LinkedHashMap<>();
         private final Map<Editor, KakOnFileOpen.EditorAttachment> editors = new IdentityHashMap<>();
         private TypedActionHandler originalHandler;
         private KakInput input;
@@ -122,21 +117,6 @@ public final class KakPluginService implements Disposable, PersistentStateCompon
             Registry.get("editor.block.caret.selection.vim-like").setValue(true, this);
             for (Object[] binding : KeyboardBindings.CustomKakActions) {
                 register((String) binding[0], (AnAction) binding[1]);
-            }
-            ActionManager manager = ActionManager.getInstance();
-            for (Object[] binding : KeyboardBindings.DefaultActionOverride) {
-                String id = (String) binding[0];
-                String backupId = (String) binding[1];
-                String implementationId = (String) binding[2];
-                AnAction original = manager.getAction(id);
-                if (original == null) continue; // Some IDE products omit these actions.
-                register(implementationId, new KakCommand(implementationId));
-                // A proxy avoids registering the original object under a second ID.
-                register(backupId, new KakShortcutAction(original));
-                AnAction replacement = new InterceptedAction(original, State.Mode.ALL, List.of(implementationId));
-                originalActions.put(id, original);
-                replacements.put(id, replacement);
-                manager.replaceAction(id, replacement);
             }
             originalHandler = TypedAction.getInstance().getRawHandler();
             input = new KakInput(originalHandler);
@@ -180,22 +160,11 @@ public final class KakPluginService implements Disposable, PersistentStateCompon
             TypedAction typedAction = TypedAction.getInstance();
             if (input != null && typedAction.getRawHandler() == input) typedAction.setupRawHandler(originalHandler);
             ActionManager manager = ActionManager.getInstance();
-            originalActions.forEach((id, original) -> {
-                if (manager.getAction(id) == replacements.get(id)) {
-                    manager.replaceAction(id, original);
-                    // Platform 262 caches the outgoing action in baseActions on every replacement,
-                    // including restoration. Replace once more with the same original so that cache
-                    // releases our InterceptedAction and its plugin classloader as well.
-                    manager.replaceAction(id, original);
-                }
-            });
             registeredActions.forEach((id, action) -> {
                 if (manager.getAction(id) == action) manager.unregisterAction(id);
             });
             editors.clear();
             registeredActions.clear();
-            originalActions.clear();
-            replacements.clear();
             input = null;
             originalHandler = null;
         }

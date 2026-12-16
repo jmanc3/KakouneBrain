@@ -35,6 +35,7 @@ class KakMacroTest : BasePlatformTestCase() {
     override fun tearDown() {
         try {
             KakInput.getInstance()?.macro?.clear()
+            KakInput.getInstance()?.registers?.clear()
             mainEditor?.let { EditorFactory.getInstance().releaseEditor(it) }
             mainEditor = null
         } finally {
@@ -50,6 +51,7 @@ class KakMacroTest : BasePlatformTestCase() {
         assertNotNull("Editor should be attached to KakouneBrain", editor.getUserData(KakOnFileOpen.kakStateKey))
         KakOnFileOpen.setMode(editor, State.Mode.NORMAL)
         KakInput.getInstance().macro.clear()
+        KakInput.getInstance().registers.clear()
         return editor
     }
 
@@ -76,10 +78,17 @@ class KakMacroTest : BasePlatformTestCase() {
         ActionUtil.performAction(action, event)
     }
 
-    private fun pressKakShortcut(editor: Editor, actionId: String, mode: State.Mode, keyCode: Int, modifiers: Int = 0) {
+    private fun pressKakShortcut(
+        editor: Editor,
+        actionId: String,
+        mode: State.Mode?,
+        keyCode: Int,
+        modifiers: Int = 0,
+        pendingOnly: Boolean = false,
+    ) {
         val delegate = ActionManager.getInstance().getAction(actionId)
         assertNotNull("Delegate action not found: $actionId", delegate)
-        val proxy = KakShortcutAction(delegate, actionId, mode)
+        val proxy = KakShortcutAction(delegate, actionId, mode, pendingOnly)
         val keyEvent = KeyEvent(
             editor.contentComponent,
             KeyEvent.KEY_PRESSED,
@@ -94,21 +103,34 @@ class KakMacroTest : BasePlatformTestCase() {
         ActionUtil.performAction(proxy, event)
     }
 
+    private fun pressEscape(editor: Editor) {
+        pressKakShortcut(editor, KeyboardBindings.KakAction.ESCAPE_INSERT_MODE, State.Mode.INSERT, KeyEvent.VK_ESCAPE)
+    }
+
+    private fun pressPendingKey(editor: Editor, keyCode: Int, modifiers: Int = 0) {
+        pressKakShortcut(editor, KeyboardBindings.KakAction.DISPATCH_KEY, null, keyCode, modifiers, pendingOnly = true)
+    }
+
     fun testNormalAndInsertMacroDoesNotDoubleExecuteOrRecordToggleQ() {
         val editor = attachEditor("foo\nbar\nbaz\n")
         editor.caretModel.moveToOffset(0)
 
-        // Record: Q (start), A (end of line + insert), "!", jk (escape), j (next line), Q (stop)
-        typeChars(editor, "QA!jkjQ")
+        typeChars(editor, "QA!")
+        pressEscape(editor)
+        typeChars(editor, "jQ")
 
         val recorded = KakInput.getInstance().macro.recordedKeys
         assertEquals(
-            listOf('A', '!', 'j', 'k', 'j').map { KeyStroke.getKeyStroke(it) },
+            listOf(
+                KeyStroke.getKeyStroke('A'),
+                KeyStroke.getKeyStroke('!'),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                KeyStroke.getKeyStroke('j'),
+            ),
             recorded,
         )
         assertEquals("foo!\nbar\nbaz\n", editor.document.text)
 
-        // Replay twice: once on "bar", once on "baz"
         typeChars(editor, "qq")
         assertEquals("foo!\nbar!\nbaz!\n", editor.document.text)
     }
@@ -117,7 +139,9 @@ class KakMacroTest : BasePlatformTestCase() {
         val editor = attachEditor("a\nb\n")
         editor.caretModel.moveToOffset(0)
 
-        typeChars(editor, "QiQjkjghQ")
+        typeChars(editor, "QiQ")
+        pressEscape(editor)
+        typeChars(editor, "jghQ")
         assertEquals("Qa\nb\n", editor.document.text)
 
         typeChars(editor, "q")
@@ -128,12 +152,18 @@ class KakMacroTest : BasePlatformTestCase() {
         val editor = attachEditor("one\ntwo\n")
         editor.caretModel.moveToOffset(0)
 
-        // 'o' internally invokes EditorEnter; it must be recorded only once as 'o', not as 'o' + VK_ENTER.
-        typeChars(editor, "QoXjkjQ")
+        typeChars(editor, "QoX")
+        pressEscape(editor)
+        typeChars(editor, "jQ")
 
         val recorded = KakInput.getInstance().macro.recordedKeys
         assertEquals(
-            listOf('o', 'X', 'j', 'k', 'j').map { KeyStroke.getKeyStroke(it) },
+            listOf(
+                KeyStroke.getKeyStroke('o'),
+                KeyStroke.getKeyStroke('X'),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                KeyStroke.getKeyStroke('j'),
+            ),
             recorded,
         )
         assertEquals("one\nX\ntwo\n", editor.document.text)
@@ -146,10 +176,9 @@ class KakMacroTest : BasePlatformTestCase() {
         val editor = attachEditor("abc\ndef\n")
         editor.caretModel.moveToOffset(0)
 
-        // Start macro, enter insert, type "xy", Backspace (deletes 'y'), Escape via KakShortcutAction, j, gh, stop
         typeChars(editor, "Qixy")
         performIdeAction(editor, IdeActions.ACTION_EDITOR_BACKSPACE)
-        pressKakShortcut(editor, KeyboardBindings.KakAction.ESCAPE_INSERT_MODE, State.Mode.INSERT, KeyEvent.VK_ESCAPE)
+        pressEscape(editor)
         typeChars(editor, "jghQ")
 
         assertEquals("xabc\ndef\n", editor.document.text)
@@ -171,27 +200,81 @@ class KakMacroTest : BasePlatformTestCase() {
         assertEquals("xabc\nxdef\n", editor.document.text)
     }
 
-    fun testPendingMenuFindCommandRecordsAndReplays() {
+    fun testPendingFindCommandRecordsAndReplays() {
         val editor = attachEditor("a=1\nb=2\n")
         editor.caretModel.moveToOffset(0)
 
-        // Start macro, f= (find '='), c (cut '=' and insert), ':', jk (escape), j, g, h (line start), Q
-        typeChars(editor, "Qf=c:jkjghQ")
+        // Note: in Kakoune 'f=' selects "a=", so ';' collapses to '=' before 'c:'.
+        typeChars(editor, "Qf=;c:")
+        pressEscape(editor)
+        typeChars(editor, "jghQ")
         assertEquals("a:1\nb=2\n", editor.document.text)
 
         typeChars(editor, "q")
         assertEquals("a:1\nb:2\n", editor.document.text)
     }
 
-    fun testKeyStackCountPlayback() {
+    fun testPromptCommandInMacroRecordsAndReplays() {
+        val editor = attachEditor("foo 1\nfoo 2\n")
+        editor.caretModel.moveToOffset(0)
+
+        typeChars(editor, "Qxsfoo")
+        pressPendingKey(editor, KeyEvent.VK_ENTER)
+        typeChars(editor, "cbar")
+        pressEscape(editor)
+        typeChars(editor, "jghQ")
+        assertEquals("bar 1\nfoo 2\n", editor.document.text)
+
+        typeChars(editor, "q")
+        assertEquals("bar 1\nbar 2\n", editor.document.text)
+    }
+
+    fun testJkDismissChordInMacroRecordsAndReplays() {
+        val editor = attachEditor("foo\nbar\nbaz\n")
+        editor.caretModel.moveToOffset(0)
+
+        typeChars(editor, "QA!jkjQ")
+        assertEquals(
+            listOf('A', '!', 'j', 'k', 'j').map { KeyStroke.getKeyStroke(it) },
+            KakInput.getInstance().macro.recordedKeys,
+        )
+        assertEquals("foo!\nbar\nbaz\n", editor.document.text)
+
+        typeChars(editor, "qq")
+        assertEquals("foo!\nbar!\nbaz!\n", editor.document.text)
+    }
+
+    fun testCountPrefixAndNamedRegisterMacros() {
         val editor = attachEditor("1\n2\n3\n")
         editor.caretModel.moveToOffset(0)
 
-        typeChars(editor, "Qi-jkjghQ")
+        typeChars(editor, "\"aQi-")
+        pressEscape(editor)
+        typeChars(editor, "jghQ")
         assertEquals("-1\n2\n3\n", editor.document.text)
 
-        // Replay with count = 2 directly via KakMacro
-        assertTrue(KakInput.getInstance().macro.playback(editor, editorContext(editor), 2))
+        typeChars(editor, "2\"aq")
         assertEquals("-1\n-2\n-3\n", editor.document.text)
+    }
+
+    fun testRecursiveMacroIsBlocked() {
+        val editor = attachEditor("abc\n")
+        editor.caretModel.moveToOffset(0)
+
+        KakInput.getInstance().macro.startRecording('a')
+        KakInput.getInstance().macro.recordKeys(
+            listOf(
+                KeyStroke.getKeyStroke('l'),
+                KeyStroke.getKeyStroke('"'),
+                KeyStroke.getKeyStroke('a'),
+                KeyStroke.getKeyStroke('q'),
+            ),
+        )
+        KakInput.getInstance().macro.stopRecording()
+
+        typeChars(editor, "\"aq")
+        assertEquals(1, editor.caretModel.offset)
+        val state = editor.getUserData(KakOnFileOpen.kakStateKey)!!
+        assertEquals("recursive macros call detected", state.kak.statusMessage)
     }
 }

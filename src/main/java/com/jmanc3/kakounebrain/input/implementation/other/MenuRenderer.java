@@ -2,6 +2,7 @@ package com.jmanc3.kakounebrain.input.implementation.other;
 
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.colors.EditorFontType;
+import com.intellij.openapi.editor.event.VisibleAreaListener;
 import com.intellij.ui.JBColor;
 
 import javax.swing.*;
@@ -12,16 +13,30 @@ public class MenuRenderer extends JComponent {
 
     private JComponent contentComponent;
     private Editor editor;
+    private VisibleAreaListener visibleAreaListener;
     private static final Color color = new JBColor(new Color(255, 188, 33), new Color(255, 188, 33));
+
+    public MenuRenderer() {
+        setOpaque(false);
+    }
 
     public ArrayList<String> text = new ArrayList<>();
 
     public void showIt(Editor editor) {
+        if (editor == null || editor.isDisposed()) return;
+        detachListener();
         if (getParent() != null) getParent().remove(this);
         this.editor = editor;
         contentComponent = this.editor.getContentComponent();
         contentComponent.remove(this);
         contentComponent.add(this);
+        visibleAreaListener = event -> {
+            if (contentComponent != null) {
+                setBounds(0, 0, contentComponent.getWidth(), contentComponent.getHeight());
+                contentComponent.repaint();
+            }
+        };
+        editor.getScrollingModel().addVisibleAreaListener(visibleAreaListener);
 
         Font font = editor.getColorsScheme().getFont(EditorFontType.PLAIN);
         FontMetrics fontMetrics = editor.getComponent().getFontMetrics(font);
@@ -47,7 +62,15 @@ public class MenuRenderer extends JComponent {
         if (isForEditor(editor)) clear();
     }
 
+    private void detachListener() {
+        if (editor != null && visibleAreaListener != null && !editor.isDisposed()) {
+            editor.getScrollingModel().removeVisibleAreaListener(visibleAreaListener);
+        }
+        visibleAreaListener = null;
+    }
+
     public void clear() {
+        detachListener();
         Container parent = getParent();
         if (parent != null) {
             parent.remove(this);
@@ -78,7 +101,7 @@ public class MenuRenderer extends JComponent {
 
     @Override
     protected void paintChildren(Graphics g) {
-        if (text.isEmpty()) {
+        if (text.isEmpty() || editor == null || getParent() == null || getParent().getParent() == null) {
             return;
         }
         super.paintChildren(g);

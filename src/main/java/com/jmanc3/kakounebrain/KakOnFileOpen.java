@@ -10,6 +10,8 @@ import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.jmanc3.kakounebrain.input.KakInput;
 import com.jmanc3.kakounebrain.input.implementation.other.State;
+import com.jmanc3.kakounebrain.input.kak.KakCommands;
+import com.jmanc3.kakounebrain.input.kak.KakEditorBridge;
 import org.jetbrains.annotations.NotNull;
 
 import java.awt.event.FocusAdapter;
@@ -37,8 +39,7 @@ public final class KakOnFileOpen implements FileEditorManagerListener, DumbAware
         if (state == null || editor.isDisposed()) return;
         state.mode = mode;
         state.resetTyping();
-        editor.getCaretModel().runForEachCaret(caret -> caret.setVisualAttributes(
-                mode == State.Mode.INSERT ? State.INSERT_CARET : State.NORMAL_CARET));
+        KakEditorBridge.INSTANCE.applyCaretVisuals(editor, mode, -1);
     }
 
     /** One attachment per editor, disposed on editor release or plugin deactivation. */
@@ -50,14 +51,14 @@ public final class KakOnFileOpen implements FileEditorManagerListener, DumbAware
         private final FocusAdapter focusListener = new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent event) {
-                if (input.macro.isRecording()) input.macroRenderer.showIt(editor);
+                KakCommands.INSTANCE.refreshOverlays(editor, state);
             }
 
             @Override
             public void focusLost(FocusEvent event) {
                 state.resetTyping();
                 input.cancelPendingMenu(editor);
-                input.macroRenderer.hideIt(editor);
+                input.promptRenderer.hideIt(editor);
             }
         };
 
@@ -95,8 +96,10 @@ public final class KakOnFileOpen implements FileEditorManagerListener, DumbAware
             }, this);
             editor.getContentComponent().addFocusListener(focusListener);
             installShortcuts(KeyboardBindings.GlobalShortcuts, State.Mode.ALL);
-            installShortcuts(KeyboardBindings.NormalShortcuts, State.Mode.NORMAL);
             installShortcuts(KeyboardBindings.InsertShortcuts, State.Mode.INSERT);
+            installDispatchShortcuts(KeyboardBindings.NormalDispatchShortcuts, State.Mode.NORMAL, false);
+            installDispatchShortcuts(KeyboardBindings.InsertDispatchShortcuts, State.Mode.INSERT, false);
+            installDispatchShortcuts(KeyboardBindings.PendingDispatchShortcuts, null, true);
         }
 
         private void rememberCaret(Caret caret) {
@@ -116,19 +119,31 @@ public final class KakOnFileOpen implements FileEditorManagerListener, DumbAware
             });
         }
 
+        private void installDispatchShortcuts(KeyboardShortcut[] shortcuts, State.Mode mode, boolean pendingOnly) {
+            if (shortcuts.length == 0) return;
+            AnAction dispatch = ActionManager.getInstance().getAction(KeyboardBindings.KakAction.DISPATCH_KEY);
+            if (dispatch == null) return;
+            new KakShortcutAction(dispatch, KeyboardBindings.KakAction.DISPATCH_KEY, mode, pendingOnly)
+                    .registerCustomShortcutSet(new CustomShortcutSet(shortcuts), editor.getContentComponent(), this);
+        }
+
         @Override
         public void dispose() {
             input.cancelPendingMenu(editor);
-            input.macroRenderer.hideIt(editor);
+            input.menuRenderer.hideIt(editor);
+            input.promptRenderer.hideIt(editor);
             editor.getContentComponent().removeFocusListener(focusListener);
             if (!editor.isDisposed()) {
+                if (EditorFactory.getInstance().getEditors(editor.getDocument()).length <= 1) {
+                    input.registers.clearMarksForDocument(editor.getDocument());
+                }
                 originalCarets.forEach((caret, attributes) -> {
                     if (caret.isValid()) caret.setVisualAttributes(attributes);
                 });
             }
             editor.putUserData(kakStateKey, null);
             originalCarets.clear();
-            state.resetTyping();
+            state.dispose();
         }
     }
 }
